@@ -1,0 +1,7 @@
+node_modules
+dist
+.data
+.env
+.voice-venv
+*.log
+.DS_Store

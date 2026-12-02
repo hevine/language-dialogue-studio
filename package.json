@@ -1,0 +1,43 @@
+{
+  "name": "waiyu-dialogue-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "外语对话视频工作台 —— 无限画布 + 节点工作流，人机协同生成英/日/韩对话场景视频（Canvas 造型 + WebGL 混合）",
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch server/src/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "cross-env NODE_ENV=production tsx server/src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "voice:setup": "test -x .voice-venv/bin/python || python3 -m venv .voice-venv; .voice-venv/bin/python -c 'import edge_tts' 2>/dev/null || .voice-venv/bin/pip install --disable-pip-version-check edge-tts",
+    "smoke": "tsx scripts/smoke.ts",
+    "pool:seed": "tsx scripts/seed-pool.ts",
+    "check:pool": "tsx scripts/check-pool.ts",
+    "batch:samples": "tsx scripts/batch/job-samples.ts",
+    "batch:gen": "tsx scripts/batch/job-generic.ts"
+  },
+  "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.5.0",
+    "@types/react": "^18.3.4",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "concurrently": "^9.0.0",
+    "cross-env": "^7.0.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2"
+  }
+}

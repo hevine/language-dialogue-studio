@@ -1,0 +1,19 @@
+{
+  "job": "questions-ja",
+  "startedAt": "2026-12-02T11:09:41.384Z",
+  "finishedAt": "2026-12-02T11:10:09.501Z",
+  "units": 6,
+  "ok": 6,
+  "failed": 0,
+  "tokens": 11622,
+  "byRoute": [
+    {
+      "routeId": "pool-glm53-flashx",
+      "routeName": "GLM-5.3-FlashX · 推理包",
+      "model": "glm-5.3-flashx",
+      "tokens": 11622
+    }
+  ],
+  "errors": [],
+  "ms": 28117
+}
