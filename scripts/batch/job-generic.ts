@@ -88,7 +88,9 @@ async function main() {
   const errors: Array<{ unit: string; message: string }> = [];
   let finished = 0;
 
-  const results = await pMap(pending, 3, async (task) => {
+  // 并发可用 BATCH_CONCURRENCY 覆盖：默认 3，太高会抢上游限流（429 → 故障转移多烧额度）
+  const concurrency = Math.max(1, Number(process.env.BATCH_CONCURRENCY ?? '') || 3);
+  const results = await pMap(pending, concurrency, async (task) => {
     const beforeUnit = usageSnapshot();
     const value = await runJson(task.system, task.user);
     const tokens = usageDelta(beforeUnit).reduce((sum, row) => sum + row.tokens, 0);

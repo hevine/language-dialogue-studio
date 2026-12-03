@@ -5,13 +5,12 @@ import { findPreset } from '../resources/characters';
 import { fetchResourceHints, promptHints } from './baodian';
 import { chatJson, requireLlmRoutes } from './llm';
 import { generateStoryboardKeyframes, imageGenReady } from './image';
-import { getProject, getSettings, saveProject, voiceRuntime } from './store';
+import { getProject, getSettings, pruneProjectMedia, saveProject, voiceRuntime } from './store';
+import { beginRun, commitProjectRun, endRun } from './projectRun';
 import { rateForEmotion, synthesizeLine } from './tts';
 import { estimateWords } from './voiceWords';
 import { ensureBranch, normalizeArtifact, parseArtifact } from '../domain/validate';
-import type {
-  Character, Concept, Language, NodeKind, Project, RunEvent, Script, Shot, Storyboard, Turn, VoiceArtifact,
-} from '../domain/types';
+import { NODE_LABEL, type Character, type Concept, type Language, type NodeKind, type Project, type RunEvent, type Script, type Shot, type Storyboard, type Turn, type VoiceArtifact } from '../domain/types';
 
 const SYSTEM = '你是一位外语教学情景视频的编剧。只输出一个合法 JSON 对象，不要 Markdown 围栏，不要任何解释性文字。字符串中的换行请用 \\n 转义。';
 
@@ -99,17 +98,19 @@ function storyboardPrompt(project: Project, script: Script, concept: Concept): {
   };
 }
 
-/** 目标语言粗检：防止模型用中文写台词。不合格让模型重写一次。 */
-function hasTargetLanguage(text: string, language: Language): boolean {
-  if (language === 'ja') return /[\u3040-\u30ff\u4e00-\u9faf]/.test(text);
+/**
+ * 目标语言粗检：防止模型用中文写台词。不合格让模型重写一次。
+ * 日语必须出现假名（或々），不能拿汉字区间当判据——中文同样落在这个区间里。
+ */
+export function hasTargetLanguage(text: string, language: Language): boolean {
+  if (language === 'ja') return /[\u3040-\u30ff\u3005]/.test(text);
   if (language === 'ko') return /[\uac00-\ud7af]/.test(text);
   return /[A-Za-z]{2,}/.test(text);
 }
 
-function languageOk(script: Script, language: Language): boolean {
-  const lines = script.turns.filter((t) => t.choices?.length || true);
-  const good = lines.filter((t) => hasTargetLanguage(t.text, language)).length;
-  return good >= lines.length * 0.8;
+export function languageOk(script: Script, language: Language): boolean {
+  const good = script.turns.filter((t) => hasTargetLanguage(t.text, language)).length;
+  return good >= script.turns.length * 0.8;
 }
 
 async function llmArtifact(
@@ -377,12 +378,19 @@ export async function executeNode(
 ): Promise<void> {
   const project = getProject(projectId);
   const node = project.nodes[kind];
+  const baseVersion = node.version;
+  beginRun(projectId, kind);
   node.status = 'running';
   node.reasoning = '';
   node.error = undefined;
   delete node.decision;
   emit({ type: 'status', status: 'running' });
-  saveProject(project);
+  try {
+    saveProject(project);
+  } catch (error) {
+    endRun(projectId, kind);
+    throw error;
+  }
   try {
     if (kind === 'concept') {
       const hints = promptHints(await fetchResourceHints(project.language, project.scene.level));
@@ -419,7 +427,7 @@ export async function executeNode(
       // 配了火山方舟图片模型就顺手出关键帧；失败只影响关键帧，不影响分镜本身
       if (imageGenReady()) {
         try {
-          await generateStoryboardKeyframes(project, emit);
+          await generateStoryboardKeyframes(project, emit, baseVersion);
           emit({ type: 'artifact', kind, data: project.storyboard });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -449,7 +457,15 @@ export async function executeNode(
     node.status = 'awaiting';
     node.version += 1;
     node.updatedAt = new Date().toISOString();
-    saveProject(project);
+    const committed = commitProjectRun(project, kind, baseVersion);
+    if (committed !== 'ok') {
+      emit({
+        type: 'delta',
+        text: `\n[生成期间项目已被修改，本次「${NODE_LABEL[kind]}」结果已丢弃，避免旧快照覆盖新改动]\n`,
+        channel: 'reasoning',
+      });
+      return;
+    }
     emit({ type: 'decision', decision: node.decision! });
     emit({ type: 'done', node });
   } catch (error) {
@@ -458,8 +474,13 @@ export async function executeNode(
     node.status = 'failed';
     node.error = message;
     node.updatedAt = new Date().toISOString();
-    saveProject(project);
+    if (commitProjectRun(project, kind, baseVersion) !== 'ok') {
+      emit({ type: 'delta', text: '\n[生成期间项目已被修改，本次失败状态也没有写回]\n', channel: 'reasoning' });
+      return;
+    }
     emit({ type: 'error', message });
+  } finally {
+    endRun(projectId, kind);
   }
 }
 
@@ -480,6 +501,20 @@ function resetDownstream(project: Project, kind: NodeKind): void {
   if (kind === 'video') delete project.video;
 }
 
+/** 手工编辑产物时取当前版本，作为 patch 缺省字段的兜底（前端发全量，API 调用方可能只发改动项） */
+function currentArtifact(project: Project, kind: 'concept' | 'script' | 'storyboard' | 'voice'): unknown {
+  if (kind === 'concept') return project.concept;
+  if (kind === 'script') return project.script;
+  if (kind === 'storyboard') return project.storyboard;
+  return project.voice;
+}
+
+function mergePatch(base: unknown, patch: unknown): unknown {
+  if (!base || typeof base !== 'object' || Array.isArray(base)) return patch;
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+  return { ...(base as Record<string, unknown>), ...(patch as Record<string, unknown>) };
+}
+
 /** 用户在节点上做决策：采用某方案 / 编辑后采用 / 换一批由前端另调 run */
 export function decideNode(
   projectId: string,
@@ -491,7 +526,9 @@ export function decideNode(
   if (node.status !== 'awaiting') throw new ValidationError('该节点当前不在等待决策状态');
   if (input.optionId === 'regenerate') return project;
   if (input.patch !== undefined) {
-    const artifact = parseArtifact(kind as 'concept' | 'script' | 'storyboard' | 'voice', input.patch);
+    const editable = kind === 'concept' || kind === 'script' || kind === 'storyboard' || kind === 'voice';
+    const patch = editable ? mergePatch(currentArtifact(project, kind), input.patch) : input.patch;
+    const artifact = parseArtifact(kind as 'concept' | 'script' | 'storyboard' | 'voice', patch);
     if (kind === 'concept') project.concept = artifact as Concept;
     if (kind === 'script') project.script = artifact as Script;
     if (kind === 'storyboard') project.storyboard = artifact as Storyboard;
@@ -507,7 +544,9 @@ export function decideNode(
   node.version += 1;
   node.updatedAt = new Date().toISOString();
   resetDownstream(project, kind);
-  return saveProject(project);
+  const saved = saveProject(project);
+  pruneProjectMedia(saved);
+  return saved;
 }
 
 /** 把资产库的预置角色模型套到项目角色上，并重置下游配音 */
@@ -536,7 +575,9 @@ export function applyPresetCharacter(projectId: string, presetId: string, slot: 
   project.nodes.video.version += 1;
   delete project.voice;
   delete project.video;
-  return saveProject(project);
+  const saved = saveProject(project);
+  pruneProjectMedia(saved);
+  return saved;
 }
 
 /** 视频节点由浏览器完成预览/导出后调用，标记整条链路结束 */

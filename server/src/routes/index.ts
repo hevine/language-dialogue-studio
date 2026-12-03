@@ -11,16 +11,17 @@ import { PRESET_CHARACTERS } from '../resources/characters';
 import { IMAGE_MODELS, IMAGE_STYLES } from '../resources/imageStyles';
 import {
   audioPath, createProject, deleteProject, freshNodes, getProject, getSettings,
-  listProjects, publicSettings, readKeyframe, sampleAudioPath, saveProject, saveSettings, voiceRuntime,
+  listProjects, pruneProjectMedia, publicSettings, readKeyframe, sampleAudioPath, saveProject, saveSettings, voiceRuntime,
 } from '../services/store';
 import { applyPresetCharacter, completeVideo, decideNode, executeNode, timelineFor } from '../services/workflow';
+import { assertProjectIdle } from '../services/projectRun';
 import { testConnection, requireLlm, requireLlmRoutes } from '../services/llm';
 import { regenerateShotKeyframe, testImageGeneration } from '../services/image';
 import { synthesizeSample, ttsProbe } from '../services/tts';
 import { buildCues, buildSrt, buildVtt } from '../services/subtitle';
 import { fetchResourceHints } from '../services/baodian';
 import { ffmpegInfo, webmToMp4 } from '../services/transcode';
-import { NODE_LABEL, type NodeKind, type RunEvent } from '../domain/types';
+import type { NodeKind, RunEvent } from '../domain/types';
 
 export const api = Router();
 
@@ -203,7 +204,7 @@ api.get('/projects/:id/timeline', (req, res) => {
   const project = getProject(req.params.id);
   res.json({ timeline: timelineFor(project), project });
 });
-/** 字幕轨：时间直接来自每句音频的真实时长，和播放器/导出同一套累加规则 */
+/** 字幕轨（未选分支时的默认路线）：时间来自每句音频真实时长，与播放器/导出同一套累加规则 */
 api.get('/projects/:id/subtitles', (req, res) => {
   const project = getProject(req.params.id);
   res.json({ cues: buildCues(project) });
@@ -229,11 +230,12 @@ api.get('/projects/:id/subtitles.:ext', (req, res) => {
 api.patch('/projects/:id', (req, res) => {
   const project = getProject(req.params.id);
   const input = parseBody(ScenePatch, req.body);
+  if (input.prompt || input.level) assertProjectIdle(project.id);
   if (input.title) project.title = input.title;
   if (input.prompt) project.scene.prompt = input.prompt;
   if (input.level) project.scene.level = input.level;
   if (input.prompt || input.level) {
-    // 场景改了，所有下游产物作废（包括音频）
+    // 场景改了，所有下游产物作废（包括音频与关键帧）
     project.nodes = freshNodes();
     delete project.concept; delete project.script; delete project.storyboard; delete project.voice; delete project.video;
     const dir = path.join(env.dataDir, 'projects', project.id, 'audio');
@@ -241,9 +243,14 @@ api.patch('/projects/:id', (req, res) => {
     fs.mkdirSync(dir, { recursive: true });
   }
   saveProject(project);
+  if (input.prompt || input.level) pruneProjectMedia(project);
   res.json({ project });
 });
-api.delete('/projects/:id', (req, res) => { deleteProject(req.params.id); res.status(204).end(); });
+api.delete('/projects/:id', (req, res) => {
+  assertProjectIdle(req.params.id);
+  deleteProject(req.params.id);
+  res.status(204).end();
+});
 
 /** 生成节点走 SSE：模型推理的每一段文字都会实时流到画布节点上 */
 api.post('/projects/:id/nodes/:kind/run', asyncHandler(async (req, res) => {
@@ -255,7 +262,7 @@ api.post('/projects/:id/nodes/:kind/run', asyncHandler(async (req, res) => {
   const project = getProject(req.params.id);
   if (!project.scene.prompt) throw new AppError('请先填写场景', { code: 'SCENE_EMPTY', status: 400, expose: true });
   if (kind === 'video') throw new AppError('视频节点在浏览器里渲染', { code: 'CLIENT_NODE', status: 400, expose: true });
-
+  assertProjectIdle(project.id);
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('X-Accel-Buffering', 'no');
@@ -277,10 +284,12 @@ api.post('/projects/:id/nodes/:kind/decide', (req, res) => {
 });
 api.post('/projects/:id/characters', (req, res) => {
   const input = parseBody(z.object({ presetId: z.string().min(1), slot: z.number().int().min(0).max(2) }), req.body);
+  assertProjectIdle(req.params.id);
   res.json({ project: applyPresetCharacter(req.params.id, input.presetId, input.slot) });
 });
 api.post('/projects/:id/nodes/video/complete', (req, res) => {
   const input = parseBody(z.object({ exported: z.boolean().default(false) }), req.body ?? {});
+  assertProjectIdle(req.params.id);
   res.json({ project: completeVideo(req.params.id, Boolean(input.exported)) });
 });
 

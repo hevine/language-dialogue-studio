@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ConceptAlternative, Shot, Turn } from '@server/domain/types';
 import { api } from '../api';
-import { refreshProject, setState, toast, useStudio } from '../store';
+import { editedTimeline, refreshProject, setState, toast, useStudio } from '../store';
 import { renderStill } from '../engine/scene2d';
-import { stepDuration, timecode } from '../engine/timeline';
+import { buildRoute, stepDuration, timecode } from '../engine/timeline';
+import { downloadRouteSubtitles } from '../engine/subtitles';
 import { Button } from '../ui/common';
 
 function autoShot(alt: ConceptAlternative, turnId: string): Shot {
@@ -19,7 +20,8 @@ function autoShot(alt: ConceptAlternative, turnId: string): Shot {
 function StoryCard({ index, turn, shot, alt, onRetake, retaking, canRetake, startMs, durationMs, wordCount, estimated }: {
   index: number; turn: Turn; shot: Shot; alt: ConceptAlternative;
   onRetake: (shotId: string) => void; retaking: boolean; canRetake: boolean;
-  startMs: number; durationMs: number; wordCount: number; estimated: boolean;
+  /** null = 分支备选镜头，不在默认路线上，没有成片时间码 */
+  startMs: number | null; durationMs: number; wordCount: number; estimated: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const keyframe = shot.keyframe;
@@ -55,7 +57,9 @@ function StoryCard({ index, turn, shot, alt, onRetake, retaking, canRetake, star
         <div className="story-text">{turn.text}</div>
         <div className="story-zh">{turn.translation}</div>
         <div className="story-foot">
-          <span className="story-time" title="这句在成片里的起止时间">{timecode(startMs)} → {timecode(startMs + durationMs)}</span>
+          {startMs === null
+            ? <span className="story-time" title="这句没有被默认路线走到，只有观众选了对应分支才会出现">分支备选 · 不在默认路线</span>
+            : <span className="story-time" title="这句在成片里的起止时间">{timecode(startMs)} → {timecode(startMs + durationMs)}</span>}
           <span>{shot.background} / {shot.timeOfDay}</span>
           <span>→ {shot.transition}</span>
           {turn.choices?.length ? <span className="story-branch">◇ 分支</span> : null}
@@ -68,7 +72,12 @@ function StoryCard({ index, turn, shot, alt, onRetake, retaking, canRetake, star
 export function StoryboardView() {
   const project = useStudio((s) => s.project);
   const timeline = useStudio((s) => s.timeline);
+  const edit = useStudio((s) => s.edit);
   const [retaking, setRetaking] = useState<string | null>(null);
+  // 故事板展示剪辑器整理后的镜头；时间码取默认路线（无分支选择），与成片一致
+  const items = useMemo(() => editedTimeline(timeline, edit), [timeline, edit]);
+  const route = useMemo(() => buildRoute(items, {}), [items]);
+  const timeById = useMemo(() => new Map(route.map((step) => [step.turn.id, step])), [route]);
   const alt = project?.concept?.alternatives[project.concept.chosen ?? 0] ?? project?.concept?.alternatives[0];
   if (!project || !alt) return <div className="empty-state">先完成创意推演节点，才能生成故事板。</div>;
 
@@ -88,43 +97,38 @@ export function StoryboardView() {
       <div className="storyboard-head">
         <div>
           <strong>{project.title} · 故事板</strong>
-          <span className="muted tiny"> {timeline.length} 个镜头 · 从左到右是播放顺序 · 时间码直接来自每句配音的真实时长</span>
+          <span className="muted tiny"> {items.length} 个镜头 · 默认路线 {route.length} 镜 · 时间码直接来自每句配音的真实时长</span>
           {project.storyboard?.keyframeNote && <span className="muted tiny"> · {project.storyboard.keyframeNote}</span>}
         </div>
         <div className="row">
-          <a className="btn" href={`/api/projects/${project.id}/subtitles.srt`} download={`${project.title || 'dialogue'}.srt`} title="导出双语句幕，可直接拖进剪辑软件">字幕 SRT</a>
-          <a className="btn" href={`/api/projects/${project.id}/subtitles.vtt`} download={`${project.title || 'dialogue'}.vtt`} title="浏览器 <track> 可直接加载">VTT</a>
+          <Button onClick={() => downloadRouteSubtitles(route, project.title, 'srt')} title="按默认路线与剪辑器的顺序/停用设置导出双语句幕">字幕 SRT</Button>
+          <Button onClick={() => downloadRouteSubtitles(route, project.title, 'vtt')} title="按默认路线导出，浏览器 <track> 可直接加载">VTT</Button>
           <Button onClick={() => setState({ viewMode: 'canvas' })}>返回画布</Button>
         </div>
       </div>
       <div className="storyboard-strip">
-        {(() => {
-          let cursor = 0;
-          return timeline.map((item, i) => {
-            const durationMs = stepDuration(item);
-            const startMs = cursor;
-            cursor += durationMs;
-            const shot = item.shot ?? autoShot(alt, item.turn.id);
-            return (
-              <StoryCard
-                key={`${i}-${item.turn.id}`}
-                index={i}
-                turn={item.turn}
-                shot={shot}
-                alt={alt}
-                onRetake={(shotId) => void retake(shotId)}
-                retaking={retaking === shot.id}
-                canRetake={Boolean(item.shot)}
-                startMs={startMs}
-                durationMs={durationMs}
-                wordCount={item.audio?.words?.length ?? 0}
-                estimated={Boolean(item.audio?.estimatedWords)}
-              />
-            );
-          });
-        })()}
+        {items.map((item, i) => {
+          const step = timeById.get(item.turn.id);
+          const shot = item.shot ?? autoShot(alt, item.turn.id);
+          return (
+            <StoryCard
+              key={`${i}-${item.turn.id}`}
+              index={i}
+              turn={item.turn}
+              shot={shot}
+              alt={alt}
+              onRetake={(shotId) => void retake(shotId)}
+              retaking={retaking === shot.id}
+              canRetake={Boolean(item.shot)}
+              startMs={step?.startMs ?? null}
+              durationMs={step?.durationMs ?? stepDuration(item)}
+              wordCount={item.audio?.words?.length ?? 0}
+              estimated={Boolean(item.audio?.estimatedWords)}
+            />
+          );
+        })}
       </div>
-      {!timeline.length && <div className="empty-state">还没有镜头，先跑通「对话脚本」与「分镜」节点。</div>}
+      {!items.length && <div className="empty-state">还没有镜头，先跑通「对话脚本」与「分镜」节点。</div>}
     </div>
   );
 }

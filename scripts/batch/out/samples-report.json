@@ -1,19 +1,29 @@
 {
   "job": "samples",
-  "startedAt": "2026-12-02T11:02:11.278Z",
-  "finishedAt": "2026-12-02T11:05:49.190Z",
-  "units": 2,
-  "ok": 2,
-  "failed": 0,
-  "tokens": 67885,
-  "byRoute": [
+  "startedAt": "2026-12-02T13:30:46.415Z",
+  "finishedAt": "2026-12-02T13:31:22.149Z",
+  "units": 4,
+  "ok": 0,
+  "failed": 4,
+  "tokens": 0,
+  "byRoute": [],
+  "errors": [
     {
-      "routeId": "pool-glm53-flashx",
-      "routeName": "GLM-5.3-FlashX · 推理包",
-      "model": "glm-5.3-flashx",
-      "tokens": 67885
+      "unit": "ja-shibuya",
+      "message": "terminated"
+    },
+    {
+      "unit": "ko-delivery",
+      "message": "terminated"
+    },
+    {
+      "unit": "ko-group",
+      "message": "terminated"
+    },
+    {
+      "unit": "ko-hospital",
+      "message": "terminated"
     }
   ],
-  "errors": [],
-  "ms": 217912
+  "ms": 35734
 }

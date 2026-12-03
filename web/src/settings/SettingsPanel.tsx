@@ -570,7 +570,7 @@ export function SettingsPanel() {
             <p className="muted tiny">走本机 Python 子进程（edge-tts），需要联网访问微软语音服务。三选一：<br />
               ① 点「借用主项目环境」（已验证）；② 执行 <code>npm run voice:setup</code> 自建 <code>.voice-venv</code>；③ 手填任意装了 edge-tts 的 Python 路径。</p>
             <div className="preset-row">
-              <button className="preset" onClick={() => setPython('/Users/zhua/WorkBuddy/2026-11-04-12-41-53/waiyu-baodian/.voice-venv/bin/python')}>借用主项目环境</button>
+              <button className="preset" onClick={() => setPython('/Users/zhua/workSpace/projects/waiyu-baodian/.voice-venv/bin/python')}>借用主项目环境</button>
               <button className="preset" onClick={() => setPython('')}>留空自动探测</button>
             </div>
             <label className="field-label">Edge TTS Python 路径</label>

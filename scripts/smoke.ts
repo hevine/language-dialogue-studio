@@ -1,4 +1,7 @@
 /** 端到端冒烟：用本地 mock 模型跑通节点链，不依赖真实 API Key。需先启动 api 与 mock-llm。 */
+import { walkRoute } from '../server/src/domain/route';
+import type { Turn } from '../server/src/domain/types';
+
 const BASE = process.env.STUDIO_BASE ?? 'http://127.0.0.1:4577';
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -89,11 +92,19 @@ async function main() {
   assert(timeline.timeline[0].turn.id === 't1', '从 t1 起播');
 
   console.log('→ 字幕');
+  // 字幕必须沿分支图走默认路线，不能把分支备选句也当进正片
+  const reachable = walkRoute(turns as Turn[]).map((turn) => turn.id);
   const srt = await fetch(`${BASE}/api/projects/${id}/subtitles.srt`).then((res) => res.text());
   assert(/-->/.test(srt) && srt.includes('00:00:00,000'), 'SRT 时间码从 0 起算');
-  const cues = await json<{ cues: Array<{ startMs: number; endMs: number }> }>(`/projects/${id}/subtitles`);
+  const cues = await json<{ cues: Array<{ turnId: string; startMs: number; endMs: number }> }>(`/projects/${id}/subtitles`);
   assert(cues.cues.every((cue) => cue.endMs > cue.startMs), '每条字幕时长为正');
-  assert(cues.cues.length === turns.length, `字幕条数与台词数一致（${cues.cues.length}）`);
+  assert(
+    cues.cues.length === reachable.length,
+    `字幕只包含默认路线的句子（${cues.cues.length}/${turns.length}，路线 ${reachable.join(' → ')}）`,
+  );
+  assert(cues.cues.every((cue, index) => cue.turnId === reachable[index]), '字幕顺序与默认路线一致');
+  assert(cues.cues[1].startMs === cues.cues[0].endMs + 260, '句间停顿 260ms 与播放器一致');
+  assert(srt.trim().split(/\n\n+/).length === reachable.length, `SRT 块数与默认路线一致（${reachable.length}）`);
 
   console.log('→ 导出能力');
   const cap = await json<{ ffmpeg: boolean; version: string }>('/export/capabilities');

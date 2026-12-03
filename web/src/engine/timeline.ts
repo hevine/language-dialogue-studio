@@ -1,6 +1,7 @@
 import type { TimelineItem } from '../store';
 import type { CameraMove, Transition, Turn, Shot, VoiceLine } from '@server/domain/types';
 import { isMonotone, rhythmCamera, rhythmTransition } from '@server/domain/rhythm';
+import { walkRoute } from '@server/domain/route';
 
 /** 每个镜头的实际运镜与转场：分镜稿写死时以分镜稿为准，全片过于单一时按节奏补 */
 export interface ShotMotion {
@@ -96,17 +97,12 @@ export function buildRoute(
   options: { rhythm?: boolean } = {},
 ): RouteStep[] {
   if (!items.length) return [];
-  const byId = new Map(items.map((item, index) => [item.turn.id, { item, index }]));
+  const byId = new Map(items.map((item) => [item.turn.id, item]));
   const route: RouteStep[] = [];
-  let current = items[0].turn.id;
-  const seen = new Set<string>();
-  let cursor = 0;
   let startMs = 0;
-  while (current && !seen.has(current) && route.length < 60) {
-    seen.add(current);
-    const found = byId.get(current);
-    if (!found) break;
-    const { item, index } = found;
+  for (const turn of walkRoute(items.map((item) => item.turn), choices)) {
+    const item = byId.get(turn.id);
+    if (!item) break;
     const durationMs = stepDuration(item);
     route.push({
       turn: item.turn,
@@ -117,13 +113,6 @@ export function buildRoute(
       motion: { transition: item.shot?.transition ?? 'dissolve', cameraMove: item.shot?.cameraMove ?? 'static', auto: false },
     });
     startMs += durationMs;
-    cursor = index;
-    const choicesHere = item.turn.choices;
-    const selected = choicesHere?.find((choice) => choice.id === choices[current]);
-    current = selected?.nextTurnId
-      ?? item.turn.nextTurnId
-      ?? items[cursor + 1]?.turn.id
-      ?? '';
   }
   return applyRhythm(route, options.rhythm ?? true);
 }

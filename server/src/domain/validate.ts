@@ -6,6 +6,8 @@ import type { Concept, Project, Script, Shot, Storyboard, VoiceArtifact } from '
 const emotion = z.enum(['neutral', 'happy', 'sad', 'angry', 'surprised', 'shy', 'thinking']);
 const timeOfDay = z.enum(['morning', 'day', 'evening', 'night']);
 
+// zod 默认 strip 未声明字段：这些 schema 同时用于「手工编辑 JSON 后整份写回」，
+// 少声明一个字段，用户保存一次就会把它从 project.json 里删掉。
 const character = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -13,6 +15,9 @@ const character = z.object({
   role: z.string(),
   traits: z.string(),
   voiceId: z.string().optional(),
+  /** 资产库预置角色模型 id（人物 / 猫 / 狗），编辑概念时必须原样保留 */
+  model: z.string().optional(),
+  gender: z.enum(['female', 'male', 'neutral', 'animal']).optional(),
 });
 const conceptSchema = z.object({
   alternatives: z.array(z.object({
@@ -47,18 +52,33 @@ const storyboardSchema = z.object({
     })),
     cameraMove: z.enum(['static', 'push-in', 'pull-out', 'pan-left', 'pan-right']),
     transition: z.enum(['cut', 'dissolve', 'wipe', 'iris']), note: z.string().optional(),
+    // 关键帧是花钱出的图，编辑分镜时不能因为 schema 没声明就整批丢掉
+    keyframe: z.object({
+      url: z.string(), model: z.string(), prompt: z.string().optional(),
+      seed: z.number().optional(), width: z.number().optional(), height: z.number().optional(),
+      at: z.string(),
+    }).optional(),
   })).min(4),
   feedback: z.string().optional(),
+  keyframeNote: z.string().optional(),
 });
 const voiceSchema = z.object({
   lines: z.array(z.object({
     turnId: z.string(), voiceId: z.string(), url: z.string(),
     durationMs: z.number().nonnegative(),
     boundaries: z.array(z.object({ text: z.string(), offsetMs: z.number(), durationMs: z.number() })),
+    // 词级时间轴与引擎信息不参与编辑，但必须原样保留，否则保存后字幕会退回整句常显
+    words: z.array(z.object({ text: z.string(), startMs: z.number(), endMs: z.number() })).optional(),
+    estimatedWords: z.boolean().optional(),
+    speechStartMs: z.number().optional(),
+    provider: z.enum(['edge', 'doubao']).optional(),
+    speakerLabel: z.string().optional(),
   })),
   assignments: z.record(z.string()),
   totalMs: z.number().nonnegative(),
   fallback: z.boolean(),
+  engine: z.enum(['edge', 'doubao']).optional(),
+  engineNote: z.string().optional(),
 });
 
 /**

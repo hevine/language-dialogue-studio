@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { logger } from '../lib/logger';
 import { AppError, ValidationError } from '../lib/errors';
 import {
@@ -6,7 +7,8 @@ import {
 import { BACKGROUNDS, TIMES } from '../resources/catalog';
 import { PRESET_CHARACTERS } from '../resources/characters';
 import { modelById, styleById, checkModelBaseUrlPair, isPlanBaseUrl, AFP_TO_CNY, ARK_PLAN_SMALL_AFP } from '../resources/imageStyles';
-import { imageGenRuntime, readKeyframe, saveProject, writeKeyframe } from './store';
+import { getProject, imageGenRuntime, pruneProjectMedia, readKeyframe, saveProject, writeKeyframe } from './store';
+import { beginRun, commitProjectRun, endRun } from './projectRun';
 
 /** 单张图最长等 120s；超时按失败处理，不阻塞整批分镜 */
 const IMAGE_TIMEOUT_MS = 120_000;
@@ -125,6 +127,16 @@ function characterLookSimple(character: ConceptAlternative['characters'][number]
   return `${character.name}（${species}，${preset?.style ?? character.traits ?? '日常装扮'}）`;
 }
 
+/**
+ * 角色设定图的缓存键：提示词（角色/画风/场景基调）或出图模型一变就换文件名。
+ * 以前固定叫 cast.png，改角色模型后重跑仍拿旧图当参考，会长出一批长相全错的关键帧。
+ */
+export function castSheetName(alt: ConceptAlternative, styleId: string, model = ''): string {
+  const prompt = buildSheetPrompt(alt, styleId);
+  const hash = createHash('sha1').update(`${model}\n${prompt}`).digest('hex').slice(0, 16);
+  return `cast-${hash}`;
+}
+
 interface ArkImageResponse {
   data?: Array<{ url?: string; b64_json?: string; size?: string }>;
   error?: { message?: string; code?: string };
@@ -213,14 +225,15 @@ function dataUrl(buffer: Buffer): string {
   return `data:image/png;base64,${buffer.toString('base64')}`;
 }
 
-/** 角色设定图：同一批次只生成一次，后续每镜作为参考图传入 */
+/** 角色设定图：同一套提示词/模型只生成一次，后续每镜作为参考图传入 */
 async function ensureCastSheet(project: Project, alt: ConceptAlternative, runtime: Runtime, emit?: Emit): Promise<string | null> {
   if (!runtime.referenceSheet) return null;
-  const cached = readKeyframe(project.id, 'cast');
+  const name = castSheetName(alt, runtime.style, runtime.model);
+  const cached = readKeyframe(project.id, name);
   if (cached) return dataUrl(cached);
   emit?.({ type: 'delta', text: '[关键帧] 先生成一张角色设定图，用来锁住人物长相…\n', channel: 'reasoning' });
   const { buffer } = await generateImage(runtime, buildSheetPrompt(alt, runtime.style));
-  writeKeyframe(project.id, 'cast', buffer);
+  writeKeyframe(project.id, name, buffer);
   return dataUrl(buffer);
 }
 
@@ -239,7 +252,11 @@ export interface KeyframeBatchResult {
 }
 
 /** 分镜关键帧整批生成：并发 3，失败不阻塞，逐张回传进度 */
-export async function generateStoryboardKeyframes(project: Project, emit: Emit): Promise<KeyframeBatchResult | null> {
+export async function generateStoryboardKeyframes(
+  project: Project,
+  emit: Emit,
+  expectedVersion = project.nodes.storyboard.version,
+): Promise<KeyframeBatchResult | null> {
   const runtime = imageGenRuntime();
   const storyboard = project.storyboard;
   const concept = project.concept;
@@ -309,15 +326,18 @@ export async function generateStoryboardKeyframes(project: Project, emit: Emit):
     // 失败原因可能很长（含方舟原文），只留第一条的主体给故事板抬头显示
     : `关键帧全部失败：${(errors[0] ?? '未知错误').replace(/^s\d+:\s*/, '').slice(0, 120)}`;
   // 出图很贵，先落盘再继续；避免进程中断导致整批重花一次钱
-  saveProject(project);
+  if (commitProjectRun(project, 'storyboard', expectedVersion) !== 'ok') {
+    emit({ type: 'delta', text: '\n[分镜在出图期间已被修改，这批关键帧没有写回项目]\n', channel: 'reasoning' });
+  }
   emit({ type: 'delta', text: `[关键帧] ${storyboard.keyframeNote}\n`, channel: 'reasoning' });
   return { total: shots.length, ok, failed: errors.length, model: runtime.model, errors };
 }
 
-/** 单镜重画：不重新跑 LLM，只重出这一张图 */
-export async function regenerateShotKeyframe(project: Project, shotId: string, styleOverride?: string): Promise<Project> {
+/** 单镜重画：不重新跑 LLM，只重出这一张图。期间分镜若被重跑，写回时按最新版本定位这一镜。 */
+export async function regenerateShotKeyframe(projectInput: Project, shotId: string, styleOverride?: string): Promise<Project> {
   const runtime = imageGenRuntime();
   if (!runtime) throw new ValidationError('还没启用图像生成：请到设置里填火山方舟 API Key 并打开开关');
+  const project = getProject(projectInput.id);
   const storyboard = project.storyboard;
   const concept = project.concept;
   if (!storyboard || !concept) throw new ValidationError('还没有分镜，先跑完分镜节点');
@@ -325,19 +345,37 @@ export async function regenerateShotKeyframe(project: Project, shotId: string, s
   const shot = storyboard.shots.find((item) => item.id === shotId);
   if (!shot) throw new ValidationError('镜头不存在');
 
-  const styleId = styleOverride ?? runtime.style;
-  let reference: string | null = null;
+  beginRun(project.id, 'storyboard');
   try {
-    reference = await ensureCastSheet(project, alt, { ...runtime, style: styleId });
-  } catch { /* 没有参考图也能出图 */ }
+    const styleId = styleOverride ?? runtime.style;
+    let reference: string | null = null;
+    try {
+      reference = await ensureCastSheet(project, alt, { ...runtime, style: styleId });
+    } catch { /* 没有参考图也能出图 */ }
 
-  const turn = project.script?.turns.find((item) => item.id === shot.turnId);
-  const prompt = buildShotPrompt(project, alt, shot, turn, styleId);
-  const { buffer, size } = await generateImage(runtime, prompt, reference ?? undefined);
-  const url = writeKeyframe(project.id, shot.id, buffer);
-  shot.keyframe = { url, model: runtime.model, prompt, at: new Date().toISOString(), ...parseSize(size) };
-  storyboard.keyframeNote = `${storyboard.shots.filter((item) => item.keyframe).length}/${storyboard.shots.length} 张关键帧 · 刚刚重画 ${shotId}`;
-  return saveProject(project);
+    const turn = project.script?.turns.find((item) => item.id === shot.turnId);
+    const prompt = buildShotPrompt(project, alt, shot, turn, styleId);
+    const { buffer, size } = await generateImage(runtime, prompt, reference ?? undefined);
+    const keyframe: ShotKeyframe = {
+      url: writeKeyframe(project.id, shot.id, buffer),
+      model: runtime.model,
+      prompt,
+      at: new Date().toISOString(),
+      ...parseSize(size),
+    };
+    // 只覆盖这一镜：期间用户若重跑了分镜，其他镜头与台词以磁盘最新版本为准
+    const fresh = getProject(project.id);
+    const freshBoard = fresh.storyboard;
+    const target = freshBoard?.shots.find((item) => item.id === shotId && item.turnId === shot.turnId);
+    if (!freshBoard || !target) throw new ValidationError('分镜已被修改，这次重画没有写回项目');
+    target.keyframe = keyframe;
+    freshBoard.keyframeNote = `${freshBoard.shots.filter((item) => item.keyframe).length}/${freshBoard.shots.length} 张关键帧 · 刚刚重画 ${shotId}`;
+    const saved = saveProject(fresh);
+    pruneProjectMedia(saved);
+    return saved;
+  } finally {
+    endRun(project.id, 'storyboard');
+  }
 }
 
 /** 设置页「测试出图」：不落到项目目录，直接把 base64 回给前端预览 */

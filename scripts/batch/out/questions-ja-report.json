@@ -1,19 +1,31 @@
 {
   "job": "questions-ja",
-  "startedAt": "2026-12-02T11:09:41.384Z",
-  "finishedAt": "2026-12-02T11:10:09.501Z",
-  "units": 6,
-  "ok": 6,
+  "startedAt": "2026-12-02T14:29:48.225Z",
+  "finishedAt": "2026-12-02T15:45:02.062Z",
+  "units": 474,
+  "ok": 474,
   "failed": 0,
-  "tokens": 11622,
+  "tokens": 1586923,
   "byRoute": [
     {
       "routeId": "pool-glm53-flashx",
       "routeName": "GLM-5.3-FlashX · 推理包",
       "model": "glm-5.3-flashx",
-      "tokens": 11622
+      "tokens": 1541885
+    },
+    {
+      "routeId": "pool-glm53-flash",
+      "routeName": "GLM-5.3-Flash · 推理包",
+      "model": "glm-5.3-flash",
+      "tokens": 41038
+    },
+    {
+      "routeId": "pool-generic-inference",
+      "routeName": "通用基础模型 · 推理包",
+      "model": "glm-5.3-flash",
+      "tokens": 4000
     }
   ],
   "errors": [],
-  "ms": 28117
+  "ms": 4513837
 }

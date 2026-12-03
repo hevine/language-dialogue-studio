@@ -7,6 +7,7 @@ import { drawBackground, drawForeground, drawSubtitleLayer, renderStill } from '
 import { GLStage, cameraFor } from './glStage';
 import { buildRoute, stepAt, timeTint, timecode, totalDuration, transitionProgressFor, type RouteStep } from './timeline';
 import { downloadBlob, canRecordMp4, exportRoute } from './exporter';
+import { downloadRouteSubtitles } from './subtitles';
 
 const W = 1280;
 const H = 720;
@@ -626,7 +627,7 @@ export function Player({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
               </div>
-              <a className="btn" href={`/api/projects/${project.id}/subtitles.srt`} download={`${project.title || 'dialogue'}.srt`} title="双语句幕，起止时间与画面严格一致">字幕</a>
+              <Button onClick={() => downloadRouteSubtitles(route, project.title, 'srt')} title="双语句幕，按当前播放路线生成，起止时间与画面严格一致">字幕</Button>
             </div>
             <div className="player-toggles">
               <label>

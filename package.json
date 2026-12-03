@@ -15,6 +15,12 @@
     "smoke": "tsx scripts/smoke.ts",
     "pool:seed": "tsx scripts/seed-pool.ts",
     "check:pool": "tsx scripts/check-pool.ts",
+    "check:patch": "tsx scripts/check-patch.ts",
+    "check:subtitles": "tsx scripts/check-subtitles.ts",
+    "check:cast": "tsx scripts/check-cast.ts",
+    "check:language": "tsx scripts/check-language.ts",
+    "check:runs": "tsx scripts/check-runs.ts",
+    "media:prune": "tsx scripts/prune-media.ts",
     "batch:samples": "tsx scripts/batch/job-samples.ts",
     "batch:gen": "tsx scripts/batch/job-generic.ts"
   },

@@ -23,10 +23,18 @@ function projectFile(id: string): string {
   return path.join(projectDir(id), 'project.json');
 }
 
-function atomicWrite(file: string, text: string): void {
+function atomicWrite(file: string, data: string | Buffer): void {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  fs.writeFileSync(tmp, data, { mode: 0o600 });
+  try {
+    fs.renameSync(tmp, file);
+  } catch {
+    // 某些环境（agent 沙箱 / 部分容器）禁止「写临时文件再 rename」的两段式原子写，
+    // 会静默吞掉资源池记账（.data/*.tmp 文件堆积就是这里的证据）。
+    // 退化为原地重写：失去毫秒级的原子性，但保住「账本写得进去」。
+    fs.writeFileSync(file, data, { mode: 0o600 });
+    try { fs.unlinkSync(tmp); } catch { /* 清不掉就留着，不阻塞主流程 */ }
+  }
 }
 
 export function newState(kind: NodeKind): NodeState {
@@ -99,7 +107,7 @@ export function audioPath(projectId: string, turnId: string): string {
 
 export function writeAudio(projectId: string, turnId: string, mp3: Buffer): string {
   const file = audioPath(projectId, turnId);
-  fs.writeFileSync(file, mp3, { mode: 0o600 });
+  atomicWrite(file, mp3);
   return `/api/audio/${projectId}/${encodeURIComponent(turnId)}.mp3`;
 }
 
@@ -113,7 +121,7 @@ export function keyframeDir(projectId: string): string {
 export function writeKeyframe(projectId: string, name: string, image: Buffer): string {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) throw new NotFoundError('镜头不存在');
   const file = path.join(keyframeDir(projectId), `${name}.png`);
-  fs.writeFileSync(file, image, { mode: 0o600 });
+  atomicWrite(file, image);
   // 带一个内容指纹，重画同一镜时浏览器不会命中旧缓存
   const version = crypto.createHash('sha1').update(image).digest('hex').slice(0, 8);
   return `/api/media/${projectId}/${name}.png?v=${version}`;
@@ -123,6 +131,44 @@ export function readKeyframe(projectId: string, name: string): Buffer | null {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) throw new NotFoundError('镜头不存在');
   const file = path.join(keyframeDir(projectId), `${name}.png`);
   return fs.existsSync(file) ? fs.readFileSync(file) : null;
+}
+
+/**
+ * 删掉不再被项目引用的媒体：重跑更少台词 / 更少镜头后留下的旧音频与关键帧。
+ * cast-* 是角色设定图缓存，保留（A3 约定：旧图归档不删）。
+ * dryRun 只统计不删，供 scripts/prune-media.ts 先看体量。
+ */
+export function pruneProjectMedia(
+  project: Project,
+  options: { dryRun?: boolean } = {},
+): { audio: number; keyframes: number } {
+  const dryRun = options.dryRun ?? false;
+  const keepAudio = new Set((project.voice?.lines ?? []).map((line) => `${line.turnId}.mp3`));
+  const keepFrames = new Set<string>();
+  for (const shot of project.storyboard?.shots ?? []) {
+    const name = shot.keyframe?.url?.split('?')[0]?.split('/').pop();
+    if (name) keepFrames.add(name);
+  }
+  const removed = { audio: 0, keyframes: 0 };
+  const audioDir = path.join(projectDir(project.id), 'audio');
+  if (fs.existsSync(audioDir)) {
+    for (const file of fs.readdirSync(audioDir)) {
+      if (!file.endsWith('.mp3') || keepAudio.has(file)) continue;
+      removed.audio += 1;
+      if (dryRun) continue;
+      try { fs.unlinkSync(path.join(audioDir, file)); } catch { /* 删不掉就留着，下次再清 */ }
+    }
+  }
+  const framesDir = path.join(projectDir(project.id), 'keyframes');
+  if (fs.existsSync(framesDir)) {
+    for (const file of fs.readdirSync(framesDir)) {
+      if (!file.endsWith('.png') || file.startsWith('cast') || keepFrames.has(file)) continue;
+      removed.keyframes += 1;
+      if (dryRun) continue;
+      try { fs.unlinkSync(path.join(framesDir, file)); } catch { /* 删不掉就留着，下次再清 */ }
+    }
+  }
+  return removed;
 }
 
 /** 分镜关键帧默认设置：默认关闭，配好 Key 后在设置里手动打开。默认走 Agent Plan（9.9 包月最划算） */
