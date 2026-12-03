@@ -54,6 +54,24 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-001] 手绘 favicon（浏览器标签页图标）
+- 状态：已交付（待验收）
+- 上游：用户 → 下游：Trae（已完成）
+- 分支 / 工作区：`feat/R-001-favicon`
+
+- **契约**
+  - 范围：
+    1. 手绘 `web/public/favicon.svg`：LibTV 调性（青蓝渐变圆角方块，同页头 `.brand-mark` 色系）+ 深色小电视（双天线圆点 + 播放三角）+ 顶部高光
+    2. `web/index.html` 注入 `<link rel="icon" type="image/svg+xml" href="/favicon.svg">`
+  - 边界：不生成 .ico / PNG 位图（同宝典口径）；不动工作区内已有的路径去硬化未提交改动
+  - 验收标准：vite build 后 `dist/web/favicon.svg` 存在；线上 `GET /favicon.svg` 200 image/svg+xml；浏览器渲染验收通过
+- **交付物**
+  - 改动文件：`web/public/favicon.svg`（新增）、`web/index.html`、`AGENTS/TASKS.md`、`AGENTS/HANDOFF.md`
+  - 证据：`npm run build` 成功（1.65s）；`curl -I /favicon.svg` → 200 image/svg+xml（4577）；浏览器渲染验收 PASS（青蓝渐变 + 深色电视 + 天线圆点 + 播放三角，无 XML 泄露）
+- **备注**：工作区另有 4 个路径去硬化未提交文件（EDGE_TTS_PYTHON 相对化 + tts.ts），经确认保留不提交、不在本次范围；提交时只 stage favicon 相关文件。
+
+---
+
 ### [T-001] 订单导出 CSV 接口
 - 状态：已交付
 - 上游：豆包 → 下游：Trae
