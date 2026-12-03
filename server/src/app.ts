@@ -13,6 +13,9 @@ export function createApp() {
   app.disable('x-powered-by');
   const allowed = [
     'http://localhost:5277', 'http://127.0.0.1:5277',
+    // 生产模式自身的 origin：module script 带 crossorigin，浏览器请求会带
+    // Origin 头，同源也必须放行，否则静态资源全部 500 白屏。
+    `http://localhost:${env.port}`, `http://127.0.0.1:${env.port}`,
     ...env.corsAllowedOrigins,
   ];
   app.use(cors({ origin: (origin, cb) => {

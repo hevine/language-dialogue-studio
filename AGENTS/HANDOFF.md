@@ -54,6 +54,23 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ---
 
+### [R-002] 修复生产模式白屏：CORS 白名单缺少自身 origin
+- 状态：已交付（待验收）
+- 上游：用户（报告 4577 白屏）→ 下游：Trae（已完成）
+- 分支 / 工作区：`fix/R-002-cors-origin`
+
+- **契约**
+  - 范围：`server/src/app.ts` 的 CORS allowlist 增加生产模式自身 origin（`http://localhost:${port}` / `http://127.0.0.1:${port}`）
+  - 根因：vite 构建的 `<script type="module" crossorigin>` 使浏览器以 CORS 模式请求静态资源并携带 Origin 头；白名单只有 dev 的 5277，生产 origin 被拒 → 资源 500 → 白屏。curl 不带 Origin 故一直 200，掩盖问题
+  - 边界：不改 cors 依赖与中间件结构；跨机/局域网 IP 访问如遇拦截，用已有 `CORS_ALLOWED_ORIGINS` 环境变量配置
+  - 验收标准：带 Origin 请求 200；浏览器实测页面渲染、无 CORS 错误
+- **交付物**
+  - 改动文件：`server/src/app.ts`（+3 行）、`AGENTS/TASKS.md`、`AGENTS/HANDOFF.md`
+  - 证据：复现（带 Origin 500 / 不带 200）→ 修复后治理台 restart → 带 Origin js/css/home 全 200；浏览器 PASS（页面完整渲染 458 节点，JS bundle 200，控制台无错误）
+- **备注**：宝典仓库无同款问题（生产 `origin: false` 同源天然放行）。languageTV 由治理台托管重启生效。
+
+---
+
 ### [R-001] 手绘 favicon（浏览器标签页图标）
 - 状态：已交付（待验收）
 - 上游：用户 → 下游：Trae（已完成）
