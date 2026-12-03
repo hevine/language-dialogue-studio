@@ -12,11 +12,27 @@ import { estimateWords, nativeWordsUsable, normalizeWords, sentencesFromWords } 
 
 const scriptPath = path.join(env.rootDir, 'scripts', 'edge_tts_timeline.py');
 
+/** 同级宝典项目的配音环境：六个项目平铺时它就在 ../waiyu-baodian */
+const SIBLING_PYTHON = '../waiyu-baodian/.voice-venv/bin/python';
+
+/** 配置里的相对路径以本项目根目录为基准，这样 settings.json 可以存换机器不用改的写法 */
+function resolveConfigured(p: string): string {
+  const trimmed = p.trim();
+  return trimmed && !path.isAbsolute(trimmed) ? path.resolve(env.rootDir, trimmed) : trimmed;
+}
+
+/**
+ * 配音解释器的查找顺序：设置里填的（支持相对路径）→ 本项目 .voice-venv
+ * → 同级宝典的 .voice-venv → PATH 上的 python3。
+ * 平铺目录下后两者都不需要任何配置。
+ */
 export function resolvePython(): string {
-  const configured = getSettings().edgeTtsPython;
+  const configured = resolveConfigured(getSettings().edgeTtsPython);
   if (configured) return configured;
   const local = path.join(env.rootDir, '.voice-venv', 'bin', 'python');
   if (fs.existsSync(local)) return local;
+  const sibling = path.resolve(env.rootDir, SIBLING_PYTHON);
+  if (fs.existsSync(sibling)) return sibling;
   return 'python3';
 }
 

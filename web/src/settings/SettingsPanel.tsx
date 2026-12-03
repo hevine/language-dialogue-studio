@@ -568,13 +568,13 @@ export function SettingsPanel() {
 
             <h3>配音 / Edge TTS</h3>
             <p className="muted tiny">走本机 Python 子进程（edge-tts），需要联网访问微软语音服务。三选一：<br />
-              ① 点「借用主项目环境」（已验证）；② 执行 <code>npm run voice:setup</code> 自建 <code>.voice-venv</code>；③ 手填任意装了 edge-tts 的 Python 路径。</p>
+              ① 点「借用主项目环境」（已验证）；② 执行 <code>npm run voice:setup</code> 自建 <code>.voice-venv</code>；③ 手填任意装了 edge-tts 的 Python 路径（相对路径以本项目根目录为基准）。</p>
             <div className="preset-row">
-              <button className="preset" onClick={() => setPython('/Users/zhua/workSpace/projects/waiyu-baodian/.voice-venv/bin/python')}>借用主项目环境</button>
+              <button className="preset" onClick={() => setPython('../waiyu-baodian/.voice-venv/bin/python')}>借用主项目环境</button>
               <button className="preset" onClick={() => setPython('')}>留空自动探测</button>
             </div>
             <label className="field-label">Edge TTS Python 路径</label>
-            <input value={python} onChange={(e) => setPython(e.target.value)} placeholder="留空自动探测 .voice-venv → python3" />
+            <input value={python} onChange={(e) => setPython(e.target.value)} placeholder="留空自动探测：.voice-venv → 同级宝典的 .voice-venv → python3" />
             <div className="row" style={{ marginTop: 8 }}>
               <Button onClick={async () => {
                 try { const result = await api.ttsProbe(); setTts(result); toast(result.message); }

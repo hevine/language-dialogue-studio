@@ -58,12 +58,11 @@ LLM 可用 OpenAI 兼容端点；`.env.example` 里有智谱/混元免费档示�
 
 ### Edge TTS（本机 Python）
 
-配音走本机 Python 子进程调用 **edge-tts**（微软在线语音服务，需联网）。三种配置方式，任选其一：
+配音走本机 Python 子进程调用 **edge-tts**（微软在线语音服务，需联网）。解释器查找顺序：设置里填的 → 本仓库 `.voice-venv` → 同级宝典 `../waiyu-baodian/.voice-venv` → PATH 上的 `python3`。三种配置方式，任选其一：
 
-1. **借用主项目环境（最快，已验证）**：打开界面「设置 → 配音」，点「借用主项目环境」按钮，再点「检测配音环境」，看到 `edge-tts 7.3.1 可用` 即可，最后点「保存配音配置」。路径是
-   `/Users/zhua/workSpace/projects/waiyu-baodian/.voice-venv/bin/python`
+1. **借用主项目环境（最快，已验证）**：六个项目同级平铺时**什么都不用配**，Python 路径留空即自动探测到同级宝典的环境。也可以在界面「设置 → 配音」点「借用主项目环境」，会填入相对路径 `../waiyu-baodian/.voice-venv/bin/python`（相对本项目根目录，换机器不用改），再点「检测配音环境」，看到 `edge-tts 7.3.1 可用` 即可，最后点「保存配音配置」。
 2. **本仓库自建环境**：执行 `npm run voice:setup`（创建 `.voice-venv` 并安装 edge-tts），设置里 Python 路径留空即可自动探测到它。
-3. **指向任意已装 edge-tts 的 Python**：在设置里手填路径，或写进 `.env` 的 `EDGE_TTS_PYTHON=...`。
+3. **指向任意已装 edge-tts 的 Python**：在设置里手填路径，或写进 `.env` 的 `EDGE_TTS_PYTHON=...`（相对路径以本项目根目录为基准）。
 
 ### 豆包语音合成 2.0（可选）
 
