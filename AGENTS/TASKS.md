@@ -23,8 +23,8 @@
 
 | ID | 任务 | 负责人（工具） | 状态 | 验收标准 | 产出位置 | 依赖 |
 |---|---|---|---|---|---|---|
-| R-001 | 手绘 favicon（浏览器标签页图标） | Trae | 待验收 | web/public/favicon.svg 手绘 SVG（LibTV 青蓝渐变 + 深色小电视，同页头 brand-mark），index.html 注入 link；vite build 后线上 /favicon.svg 返回 200 image/svg+xml；浏览器渲染验收通过 | `feat/R-001-favicon` | — |
-| R-002 | 修复生产模式白屏：CORS 白名单缺少自身 origin | Trae | 待验收 | 浏览器带 `Origin: http://127.0.0.1:4577` 请求 JS/CSS/页面均为 200（修复前 500）；浏览器实测页面完整渲染、控制台无 CORS 错误 | `fix/R-002-cors-origin` | R-001 |
+| R-001 | 手绘 favicon（浏览器标签页图标） | Trae | 已验收 | web/public/favicon.svg 手绘 SVG（LibTV 青蓝渐变 + 深色小电视，同页头 brand-mark），index.html 注入 link；vite build 后线上 /favicon.svg 返回 200 image/svg+xml；浏览器渲染验收通过 | `feat/R-001-favicon` @ `80565e2`（已合入 main 并推送） | — |
+| R-002 | 修复生产模式白屏：CORS 白名单缺少自身 origin | Trae | 已验收 | 浏览器带 `Origin: http://127.0.0.1:4577` 请求 JS/CSS/页面均为 200（修复前 500）；浏览器实测页面完整渲染、控制台无 CORS 错误 | `fix/R-002-cors-origin` @ `c3c8592`（已合入 main 并推送） | R-001 |
 
 ---
 
