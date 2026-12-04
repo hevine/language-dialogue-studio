@@ -65,6 +65,9 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 - 交付物
   - 改动文件：`server/src/services/poolRemote.ts`（新增）、`server/src/services/llm.ts`、`server/src/services/workflow.ts`、`server/src/config/env.ts`、`.env.example`、`server/src/resources/llmProviders.ts`（讯飞星辰预设，单独 commit）
   - 证据：`npm run typecheck` 通过；`requestLlmRoutes` 改为异步 `resolveLlmRoutes`，远程不可用时回退纯本地
+- 上线执行（2026-12-04 12:37）
+  - `.env` 已写入 `POOL_REMOTE_*`（0600，未入库），languageTV 由治理台重新拉起，:4577 `/api/health` 200
+  - 线上实测 `resolveLlmRoutes()`：共 21 条，remote 19 条排最前、local 2 条保留为后备
 - 备注：治理台「项目注册」新建 `languageTV` 并打开「允许调用」，把令牌写进本机 `.env`（不提交）；未配令牌时行为与现在完全一致。
 
 <!-- 以下是完整示例，可保留作为写法参考。 -->
