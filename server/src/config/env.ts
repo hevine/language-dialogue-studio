@@ -19,6 +19,10 @@ const schema = z.object({
   LLM_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  POOL_REMOTE_URL: z.string().optional(),
+  POOL_REMOTE_PROJECT: z.string().optional(),
+  POOL_REMOTE_TOKEN: z.string().optional(),
+  POOL_REMOTE_ENABLED: bool('false'),
   EDGE_TTS_PYTHON: z.string().optional(),
   BAODIAN_API_BASE: z.string().url().optional(),
   CORS_ALLOWED_ORIGINS: z.string().optional(),
@@ -34,6 +38,10 @@ if (!parsed.success) {
 }
 
 const raw = parsed.data;
+const trimUrl = (value?: string) => (value?.trim().replace(/\/+$/, '') ?? '');
+const poolUrl = trimUrl(raw.POOL_REMOTE_URL) || 'http://127.0.0.1:8787';
+const poolProject = raw.POOL_REMOTE_PROJECT?.trim() || 'languageTV';
+const poolToken = raw.POOL_REMOTE_TOKEN?.trim() ?? '';
 const rootDir = process.cwd();
 const dataDir = path.resolve(rootDir, raw.DATA_DIR);
 fs.mkdirSync(dataDir, { recursive: true });
@@ -49,6 +57,12 @@ export const env = {
   dataDir,
   publicDir: path.resolve(rootDir, 'dist/web'),
   llm: { baseUrl: raw.LLM_BASE_URL ?? '', apiKey: raw.LLM_API_KEY ?? '', model: raw.LLM_MODEL ?? '', timeoutMs: raw.LLM_TIMEOUT_MS },
+  poolRemote: {
+    url: poolUrl,
+    project: poolProject,
+    token: poolToken,
+    enabled: raw.POOL_REMOTE_ENABLED && Boolean(poolUrl && poolProject && poolToken),
+  },
   edgeTtsPython: raw.EDGE_TTS_PYTHON || null,
   baodianApiBase: raw.BAODIAN_API_BASE || null,
   corsAllowedOrigins: raw.CORS_ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean) ?? [],

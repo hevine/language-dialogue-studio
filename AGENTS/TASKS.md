@@ -25,6 +25,7 @@
 |---|---|---|---|---|---|---|
 | R-001 | 手绘 favicon（浏览器标签页图标） | Trae | 已验收 | web/public/favicon.svg 手绘 SVG（LibTV 青蓝渐变 + 深色小电视，同页头 brand-mark），index.html 注入 link；vite build 后线上 /favicon.svg 返回 200 image/svg+xml；浏览器渲染验收通过 | `feat/R-001-favicon` @ `80565e2`（已合入 main 并推送） | — |
 | R-002 | 修复生产模式白屏：CORS 白名单缺少自身 origin | Trae | 已验收 | 浏览器带 `Origin: http://127.0.0.1:4577` 请求 JS/CSS/页面均为 200（修复前 500）；浏览器实测页面完整渲染、控制台无 CORS 错误 | `fix/R-002-cors-origin` @ `c3c8592`（已合入 main 并推送） | R-001 |
+| R-003 | 可选接入 lingua-ops 治理台模型池（后台配置，远程优先、本地保底） | Trae | 待验收 | ①`.env` 配 `POOL_REMOTE_ENABLED=true` + 令牌后，生成优先使用治理台 dispatch 线路（tokens 最全），本地「资源池」其它平台线路全部保留为后备；②治理台失联/关闭「允许调用」时 30s 内自动回落本地，生成不中断；③远端真实调用上报 usage、上游失败上报 failure；④`npm run typecheck` 全绿，新增/改动文件 ≤10 | `feat/R-003-pool-remote` | — |
 
 ---
 

@@ -53,6 +53,7 @@
 | D-001 | CSV 导出使用流式写入 | 生效 |
 | D-002 | 不引入新 ORM | 生效 |
 | D-003 | 生成任务单进程串行 + 产物合并提交 | 生效 |
+| D-004 | 治理台模型池远程优先、本地保底 | 生效 |
 
 ---
 
@@ -64,3 +65,12 @@
 - 理由：不引入数据库/队列，改动局限在 store / projectRun / workflow / image；同步读改写本来就被 Node 单线程串行保护，只需防住跨 `await` 的旧快照覆盖。
 - 代价：锁不跨进程，多实例部署需要改成文件锁或数据库；生成期间不能改场景或删项目（改标题可以）；进程崩溃后节点可能停在 running，需要重跑。
 - 影响面：`server/src/services/projectRun.ts`（新增）、`store.ts`、`workflow.ts`、`image.ts`、`routes/index.ts`、`scripts/check-runs.ts`
+
+### D-004 治理台模型池远程优先、本地保底
+- 日期：2026-12-04
+- 状态：生效
+- 背景：lingua-ops 池子 tokens 最全最大，LanguageTv 也应优先烧这边的额度；但本地已有其它平台线路，不能因为治理台故障或未放行而中断生成
+- 决策：新增 `poolRemote` 客户端，`resolveLlmRoutes()` 返回「治理台候选 → 本地线路」，按 baseUrl+模型去重；dispatch 30s 缓存、失败 30s 熔断后回落本地；远端调用回传 usage/failure。准入开关放在治理台（项目级 `allowDispatch`），本仓库只做后台配置
+- 理由：远程池优先能最大化利用大额 token 包；熔断+本地兜底保证可用性；不在两个仓库各维护一份权限开关
+- 代价：远程线路的额度/状态以治理台为准，本地设置页看不到远程候选；缓存窗口内治理台改单最多 30s 生效
+- 影响面：`server/src/services/poolRemote.ts`（新增）、`llm.ts`、`workflow.ts`、`config/env.ts`、`.env.example`
