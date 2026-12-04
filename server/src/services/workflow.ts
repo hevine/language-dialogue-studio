@@ -3,7 +3,7 @@ import { logger } from '../lib/logger';
 import { BACKGROUNDS, VOICES, isDoubaoSpeakerId, languageLabel, levelLabel, pickVoice, promptContext } from '../resources/catalog';
 import { findPreset } from '../resources/characters';
 import { fetchResourceHints, promptHints } from './baodian';
-import { chatJson, requireLlmRoutes } from './llm';
+import { chatJson, resolveLlmRoutes } from './llm';
 import { generateStoryboardKeyframes, imageGenReady } from './image';
 import { getProject, getSettings, pruneProjectMedia, saveProject, voiceRuntime } from './store';
 import { beginRun, commitProjectRun, endRun } from './projectRun';
@@ -119,7 +119,7 @@ async function llmArtifact(
   prompt: { system: string; user: string },
   emit: (e: RunEvent) => void,
 ): Promise<{ artifact: unknown; model: string }> {
-  const configs = requireLlmRoutes();
+  const configs = await resolveLlmRoutes();
   let last: Error | null = null;
   for (let i = 0; i < configs.length; i += 1) {
     const config = configs[i];

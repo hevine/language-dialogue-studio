@@ -50,6 +50,26 @@ git worktree add ../proj-qoder -b refactor/T-002-export-layer
 
 ## 交接卡
 
+### [R-003] 可选接入 lingua-ops 治理台模型池
+- 状态：待验收
+- 上游：用户 → 下游：Trae（已完成）
+- 分支 / 工作区：`feat/R-003-pool-remote`（主仓库目录）
+- 契约
+  - 范围：
+    1. 新增 `server/src/services/poolRemote.ts`：按项目令牌向治理台取有序候选线路（30s 缓存 / 30s 熔断）
+    2. 调度线路改为「治理台池优先 + 本地资源池后备」，按 baseUrl+模型去重；本地其它平台线路全部保留
+    3. 远端调用回传 usage / failure，治理台据此记账与冷却
+  - 边界：不改本地资源池排序与记账；不做治理台反代；不在界面加开关（准入由治理台控制）
+  - 接口 / 环境变量：`POOL_REMOTE_URL`（默认 `http://127.0.0.1:8787`）、`POOL_REMOTE_PROJECT`（默认 `languageTV`）、`POOL_REMOTE_TOKEN`、`POOL_REMOTE_ENABLED`
+  - 验收标准：见 TASKS.md R-003
+- 交付物
+  - 改动文件：`server/src/services/poolRemote.ts`（新增）、`server/src/services/llm.ts`、`server/src/services/workflow.ts`、`server/src/config/env.ts`、`.env.example`、`server/src/resources/llmProviders.ts`（讯飞星辰预设，单独 commit）
+  - 证据：`npm run typecheck` 通过；`requestLlmRoutes` 改为异步 `resolveLlmRoutes`，远程不可用时回退纯本地
+- 上线执行（2026-12-04 12:37）
+  - `.env` 已写入 `POOL_REMOTE_*`（0600，未入库），languageTV 由治理台重新拉起，:4577 `/api/health` 200
+  - 线上实测 `resolveLlmRoutes()`：共 21 条，remote 19 条排最前、local 2 条保留为后备
+- 备注：治理台「项目注册」新建 `languageTV` 并打开「允许调用」，把令牌写进本机 `.env`（不提交）；未配令牌时行为与现在完全一致。
+
 <!-- 以下是完整示例，可保留作为写法参考。 -->
 
 ---

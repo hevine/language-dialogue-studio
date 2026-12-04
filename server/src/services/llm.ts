@@ -1,6 +1,7 @@
 import { ConfigError, UpstreamError, ValidationError } from '../lib/errors';
 import { repairJson } from '../lib/jsonRepair';
 import { llmRuntimeConfig, llmRuntimeConfigs, recordLlmUsage } from './store';
+import { reportFailure, reportUsage, remoteCandidates } from './poolRemote';
 import { estimateTokens } from '../domain/pool';
 import type { RunEvent } from '../domain/types';
 
@@ -16,6 +17,10 @@ export interface LlmConfig {
   quotaTokens?: number | null;
   quotaUsedTokens?: number;
   expiresAt?: string | null;
+  /** 远端池线路带平台 id，上报用量 / 失败时回传给治理台 */
+  providerId?: string;
+  /** remote = 来自 lingua-ops 治理台；local = 本地设置里的资源池 */
+  source?: 'remote' | 'local';
 }
 
 interface StreamUsage { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
@@ -30,11 +35,24 @@ export function requireLlm(): LlmConfig {
   return llmRuntimeConfig() ?? notConfigured();
 }
 
-/** 多线路：按优先级返回所有可用线路 */
+/** 多线路：按优先级返回所有可用线路（仅本地，供设置页测试用） */
 export function requireLlmRoutes(): LlmConfig[] {
   const configs = llmRuntimeConfigs();
   if (!configs.length) notConfigured();
   return configs;
+}
+
+/**
+ * 实际调度线路：治理台池子（tokens 最大）排最前，本地其它平台线路保留为后备。
+ * 治理台未开启 / 失联 / 未放行时，remoteCandidates 返回 null，自动退回纯本地。
+ * 同 baseUrl + 模型 的线路去重，避免远程与本地的同一条线被重复调用。
+ */
+export async function resolveLlmRoutes(): Promise<LlmConfig[]> {
+  const local = llmRuntimeConfigs();
+  const remote = await remoteCandidates();
+  if (!remote || remote.length === 0) return local;
+  const seen = new Set(remote.map((item) => `${item.baseUrl}|${item.model}`));
+  return [...remote, ...local.filter((item) => !seen.has(`${item.baseUrl}|${item.model}`))];
 }
 
 /**
@@ -47,7 +65,7 @@ export async function chatJsonWithFallback(
   user: string,
   emit: (event: RunEvent) => void,
 ): Promise<{ value: unknown; config: LlmConfig }> {
-  const routes = configs.length ? configs : requireLlmRoutes();
+  const routes = configs.length ? configs : await resolveLlmRoutes();
   let last: Error | null = null;
   for (let i = 0; i < routes.length; i += 1) {
     const config = routes[i];
@@ -65,24 +83,39 @@ export async function chatJsonWithFallback(
 }
 
 async function postChat(config: LlmConfig, messages: ChatMessage[], jsonMode: boolean, onDelta: (text: string, channel: 'reasoning' | 'content') => void) {
-  const response = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
-    body: JSON.stringify({
-      model: config.model,
-      messages,
-      stream: true,
-      temperature: 0.7,
-      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-    }),
-    signal: AbortSignal.timeout(config.timeoutMs),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        stream: true,
+        temperature: 0.7,
+        ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      }),
+      signal: AbortSignal.timeout(config.timeoutMs),
+    });
+  } catch (error) {
+    // 连接失败 / 超时：只上报远端线路，治理台按 transient 挂冷却
+    if (config.source === 'remote') {
+      reportFailure({
+        keyId: config.id ?? null, model: config.model, status: 0,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    throw error;
+  }
   if (!response.ok) {
     const raw = await response.text().catch(() => '');
     const detail = raw.slice(0, 400);
     // 部分国内平台不支持 response_format，去掉后重发一次（与外语考证宝典同款降级）
     if (jsonMode && response.status === 400 && /response_format|json_object|json mode/i.test(detail)) {
       return postChat(config, messages, false, onDelta);
+    }
+    if (config.source === 'remote') {
+      reportFailure({ keyId: config.id ?? null, model: config.model, status: response.status, message: detail });
     }
     throw new UpstreamError(`模型接口返回 ${response.status}：${detail}`);
   }
@@ -130,13 +163,27 @@ export async function chatStream(
   user: string,
   emit: (event: RunEvent) => void,
 ): Promise<string> {
+  const startedAt = Date.now();
   const { text, reasoning, usage } = await postChat(config, [
     { role: 'system', content: system },
     { role: 'user', content: user },
   ], config.jsonMode, (chunk, channel) => emit({ type: 'delta', text: chunk, channel }));
   // 资源池记账：优先用上游真实 usage，拿不到就按字数估（中英日韩混合都算过）
+  const promptTokens = usage?.prompt_tokens ?? estimateTokens(`${system}${user}`);
   const tokens = usage?.total_tokens ?? estimateTokens(`${system}${user}${text}${reasoning}`);
+  const completionTokens = usage?.completion_tokens ?? Math.max(0, tokens - promptTokens);
   recordLlmUsage(config.id, tokens);
+  // 远端线路：把真实用量回传治理台，token 账本以治理台为准
+  if (config.source === 'remote') {
+    reportUsage({
+      keyId: config.id ?? null,
+      providerId: config.providerId ?? '',
+      model: config.model,
+      promptTokens,
+      completionTokens,
+      latencyMs: Date.now() - startedAt,
+    });
+  }
   return text;
 }
 

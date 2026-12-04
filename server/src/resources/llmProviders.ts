@@ -67,6 +67,23 @@ export const LLM_PROVIDERS: LlmProvider[] = [
     jsonMode: false,
   },
   {
+    id: 'xfyun-maas',
+    name: '讯飞星辰 MaaS',
+    vendor: '科大讯飞',
+    baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2',
+    defaultModel: 'spark-x2.5',
+    models: [
+      { id: 'spark-x2.5', label: 'Spark X2.5', note: '星辰旗舰，按量计费' },
+      { id: 'xopqwen36v35b', label: 'Qwen3.6-35B-A3B', note: '限时免费，以控制台 Model ID 为准', free: true },
+      { id: 'xopqwen35v35b', label: 'Qwen3.5-35B-A3B', note: '限时免费，以控制台 Model ID 为准', free: true },
+    ],
+    freeNote: '限时免费模型需在控制台领取；Model ID 以「API调用」页展示为准',
+    applyUrl: 'https://maas.xfyun.cn/modelSquare',
+    applyLabel: '去星辰 MaaS 领取模型服务',
+    keyHint: '以 ak- 开头（控制台 → API调用 / API管理）',
+    jsonMode: false,
+  },
+  {
     id: 'modelscope',
     name: '魔搭 ModelScope',
     vendor: '阿里 · 模型社区',
